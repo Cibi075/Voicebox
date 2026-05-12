@@ -1,0 +1,59 @@
+services:
+  voicebox:
+    build: .
+    container_name: voicebox
+
+    ports:
+      - "17493:17493"
+
+    volumes:
+      - ./output:/app/data/generations
+
+      # Persistent app data: SQLite DB, voice profiles, downloaded CUDA backend
+      - voicebox-data:/app/data
+
+      # HuggingFace model cache (transformers, diffusers, kokoro, qwen, etc.)
+      - hf-cache:/home/voicebox/.cache/huggingface
+
+      # PyTorch hub / weights cache (torch.hub, torchaudio downloads)
+      - torch-cache:/home/voicebox/.cache/torch
+
+    environment:
+      - LOG_LEVEL=info
+      - NUMBA_CACHE_DIR=/tmp/numba_cache
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+
+      # Remote model services (reachable on docker_jupyter_app-network)
+      - WHISPER_FW_URL=${WHISPER_FW_URL:-http://whisper-fw:2710/v1/audio/transcriptions}
+      - WHISPER_FW_MODEL=${WHISPER_FW_MODEL:-Systran/faster-whisper-large-v3}
+      - WHISPER_REMOTE_TIMEOUT=${WHISPER_REMOTE_TIMEOUT:-600}
+
+      - SILMA_TTS_URL=${SILMA_TTS_URL:-http://silma-tts:8000/synthesize}
+      - SILMA_TTS_TIMEOUT=${SILMA_TTS_TIMEOUT:-300}
+      - SILMA_TTS_DEFAULT_SPEED=${SILMA_TTS_DEFAULT_SPEED:-1.0}
+
+      - TRANSLATEGEMMA_URL=${TRANSLATEGEMMA_URL:-http://translategemma:8000}
+      - TRANSLATEGEMMA_TIMEOUT=${TRANSLATEGEMMA_TIMEOUT:-120}
+
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+    networks:
+      - docker_jupyter_app-network
+
+    restart: unless-stopped
+
+volumes:
+  voicebox-data:
+  hf-cache:
+  torch-cache:
+
+networks:
+  docker_jupyter_app-network:
+    external: true
