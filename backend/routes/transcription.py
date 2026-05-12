@@ -30,13 +30,18 @@ async def transcribe_audio(
 
     try:
         from ..utils.audio import load_audio
-        from ..backends import WHISPER_HF_REPOS
+        from ..backends import WHISPER_HF_REPOS, get_stt_backend_for_model
 
         audio, sr = await asyncio.to_thread(load_audio, tmp_path)
         duration = len(audio) / sr
 
         whisper_model = transcribe.get_whisper_model()
         model_size = model if model else whisper_model.model_size
+
+        if model_size == "whisper-fw-large":
+            remote = get_stt_backend_for_model(model_size)
+            text = await remote.transcribe(tmp_path, language, model_size)
+            return models.TranscriptionResponse(text=text, duration=duration)
 
         valid_sizes = list(WHISPER_HF_REPOS.keys())
         if model_size not in valid_sizes:

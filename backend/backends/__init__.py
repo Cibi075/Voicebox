@@ -490,7 +490,7 @@ def _get_whisper_fw_configs() -> list[ModelConfig]:
             display_name="Whisper Large-v3 (remote)",
             engine="whisper",
             hf_repo_id="",
-            model_size="large",
+            model_size="whisper-fw-large",
             size_mb=0,
         ),
     ]
@@ -768,32 +768,42 @@ def get_tts_backend_for_engine(engine: str) -> TTSBackend:
 
 
 def get_stt_backend() -> STTBackend:
-    """
-    Get or create STT backend instance.
-
-    Returns the Whisper FW (faster-whisper large-v3) remote backend when
-    ``WHISPER_FW_URL`` is set, otherwise falls back to the local MLX/PyTorch
-    Whisper backend that downloads weights from HuggingFace.
-    """
+    """Get or create the local STT backend (MLX or PyTorch Whisper)."""
     global _stt_backend
 
     if _stt_backend is None:
-        from .external.whisper_fw import enabled as whisper_fw_enabled, WhisperFwSTTBackend
+        backend_type = get_backend_type()
+        if backend_type == "mlx":
+            from .mlx_backend import MLXSTTBackend
 
-        if whisper_fw_enabled():
-            _stt_backend = WhisperFwSTTBackend()
+            _stt_backend = MLXSTTBackend()
         else:
-            backend_type = get_backend_type()
-            if backend_type == "mlx":
-                from .mlx_backend import MLXSTTBackend
+            from .pytorch_backend import PyTorchSTTBackend
 
-                _stt_backend = MLXSTTBackend()
-            else:
-                from .pytorch_backend import PyTorchSTTBackend
-
-                _stt_backend = PyTorchSTTBackend()
+            _stt_backend = PyTorchSTTBackend()
 
     return _stt_backend
+
+
+_remote_stt: Optional[STTBackend] = None
+
+
+def get_stt_backend_for_model(model_size: str) -> STTBackend:
+    """Return the STT backend that owns ``model_size``.
+
+    Picks the remote Whisper FW client for ``whisper-fw-large`` (when its URL
+    env var is set); otherwise returns the local Whisper backend.
+    """
+    global _remote_stt
+
+    if model_size == "whisper-fw-large":
+        from .external.whisper_fw import enabled, WhisperFwSTTBackend
+
+        if enabled():
+            if _remote_stt is None:
+                _remote_stt = WhisperFwSTTBackend()
+            return _remote_stt
+    return get_stt_backend()
 
 
 def get_llm_backend() -> LLMBackend:
@@ -831,8 +841,9 @@ def get_llm_backend_for_engine(engine: str) -> LLMBackend:
 
 def reset_backends():
     """Reset backend instances (useful for testing)."""
-    global _tts_backend, _tts_backends, _stt_backend, _llm_backends
+    global _tts_backend, _tts_backends, _stt_backend, _remote_stt, _llm_backends
     _tts_backend = None
     _tts_backends.clear()
     _stt_backend = None
+    _remote_stt = None
     _llm_backends.clear()
